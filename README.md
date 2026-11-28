@@ -191,7 +191,32 @@ npx webintel batch ./configs/audit-ci.json --concurrency 3
 
 This repository includes [AGENT.md](AGENT.md), a structured operational manual specifically written for AI coding and QA agents (Google Antigravity, Claude Code, Codex, Cursor, etc.).
 
-### 1. Give Your AI Agent the Manual & Skills
+### 1. Connect via Warm MCP Server (Fastest for AI Agents — Zero Cold Start)
+Register `webintel mcp` in your AI IDE/agent MCP config (`mcp_config.json`, `.mcp.json`, or Cursor/Claude config):
+
+```json
+{
+  "mcpServers": {
+    "webintel": {
+      "command": "npx",
+      "args": ["webintel", "mcp", "--output", "./webintel-store", "--allow-private"]
+    }
+  }
+}
+```
+
+Available single-call MCP tools:
+- `webintel_ui_check` — Parallel responsive + Sharp section crops + deterministic `designScore` (`0–100`, WCAG contrast, tap targets, clipped text, stuck `opacity: 0`) + compact `aiBrief`
+- `webintel_ui_loop_step` — 1-call `/loop` iteration: re-captures, compares against `previousJobId`, and returns `designScoreDelta`, `diffPercent`, `ssim`, and diff regions
+- `webintel_interactive_test`, `webintel_seo_audit`, `webintel_compare`, `webintel_approve_baseline`
+
+Or run the single-call CLI directly:
+```bash
+npx webintel ui-check http://localhost:3000/iccron --allow-private
+npx webintel ui-check http://localhost:3000/iccron --allow-private --compare-with <prevJobId>
+```
+
+### 2. Give Your AI Agent the Manual & Skills
 - **In this repo**: Agents automatically discover [AGENT.md](AGENT.md) and modular skills under `.agent/skills/`:
   - [`.agent/skills/webintel-master/SKILL.md`](.agent/skills/webintel-master/SKILL.md) — Master orchestrator & large-page workflows
   - [`.agent/skills/uiUx-work/SKILL.md`](.agent/skills/uiUx-work/SKILL.md) — `/loop` UI/UX audit, component reuse, icon discipline, section content & layout positioning
@@ -199,7 +224,7 @@ This repository includes [AGENT.md](AGENT.md), a structured operational manual s
   - [`.agent/skills/seo-master/SKILL.md`](.agent/skills/seo-master/SKILL.md) — High-scale SEO, heading/meta/a11y, CWV & multi-page crawls
 - **In another project**: Install `@skillfullstack/webintel` and copy or reference `AGENT.md` + `.agent/skills/` into your project so your agent knows every flag, error code, and manifest field.
 
-### 2. Copy-Paste Prompt for Any AI Agent
+### 3. Copy-Paste Prompt for Any AI Agent
 Give your AI agent a prompt like this:
 
 > Use `@skillfullstack/webintel` (`npx webintel` or `createCaptureEngine`) following `AGENT.md`.  

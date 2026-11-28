@@ -211,6 +211,8 @@ export const ScrollConfigSchema = z
     timeoutMs: z.number().int().min(1000).max(180_000).default(45_000),
     stickyHeaderMode: StickyHeaderModeSchema.default("hide-after-first"),
     resetToTop: z.boolean().default(true),
+    smartSkipShortPages: z.boolean().default(true),
+    useMutationObserver: z.boolean().default(true),
   })
   .default({
     enabled: true,
@@ -221,6 +223,8 @@ export const ScrollConfigSchema = z
     timeoutMs: 45_000,
     stickyHeaderMode: "hide-after-first",
     resetToTop: true,
+    smartSkipShortPages: true,
+    useMutationObserver: true,
   });
 export type ScrollConfig = z.infer<typeof ScrollConfigSchema>;
 
@@ -240,6 +244,7 @@ export const InspectionConfigSchema = z
     enabled: z.boolean().default(true),
     depth: z.enum(["shallow", "standard", "deep"]).default("standard"),
     includeAccessibilityTree: z.boolean().default(true),
+    designAudit: z.boolean().default(true),
     maxLinks: z.number().int().min(10).max(5000).default(500),
     maxImages: z.number().int().min(10).max(5000).default(500),
   })
@@ -247,6 +252,7 @@ export const InspectionConfigSchema = z
     enabled: true,
     depth: "standard",
     includeAccessibilityTree: true,
+    designAudit: true,
     maxLinks: 500,
     maxImages: 500,
   });
@@ -326,8 +332,12 @@ export const SecurityPolicySchema = z
   });
 export type SecurityPolicy = z.infer<typeof SecurityPolicySchema>;
 
+export const SpeedProfileSchema = z.enum(["fast", "balanced", "strict"]);
+export type SpeedProfile = z.infer<typeof SpeedProfileSchema>;
+
 export const ExecutionConfigSchema = z
   .object({
+    speedProfile: SpeedProfileSchema.default("balanced"),
     timeoutMs: z.number().int().min(1000).max(600_000).default(90_000),
     retries: z.number().int().min(0).max(5).default(1),
     retryDelayMs: z.number().int().min(100).max(30_000).default(1000),
@@ -335,6 +345,7 @@ export const ExecutionConfigSchema = z
     allowBlankImage: z.boolean().default(false),
   })
   .default({
+    speedProfile: "balanced",
     timeoutMs: 90_000,
     retries: 1,
     retryDelayMs: 1000,

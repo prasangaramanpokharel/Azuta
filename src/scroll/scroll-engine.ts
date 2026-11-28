@@ -4,7 +4,10 @@ import type { ScrollDiagnostics } from "../contracts/schemas/manifest.schema.js"
 
 /**
  * Deterministically scrolls through a page to trigger lazy-loaded images,
- * IntersectionObservers, and deferred sections, stopping safely on infinite scroll.
+ * IntersectionObservers, and deferred sections:
+ * - Skips scrolling immediately (~2ms) on short pages with no deferred lazy elements
+ * - Uses an in-page MutationObserver + pending image counter to avoid blind sleep delays
+ * - Enforces maxIterations, maxHeightPx, and timeoutMs circuit breakers for infinite scroll
  */
 export async function runLazyLoadScroll(
   page: Page,
@@ -12,14 +15,38 @@ export async function runLazyLoadScroll(
 ): Promise<ScrollDiagnostics> {
   const started = performance.now();
 
-  const initialMetrics = await page.evaluate(() => ({
-    scrollHeight: document.documentElement.scrollHeight,
-    viewportHeight: window.innerHeight || 800,
-  }));
+  const initialMetrics = await page.evaluate(() => {
+    const lazyEl = document.querySelector(
+      'img[loading="lazy"], img[data-src], [data-lazy], [data-srcset]',
+    );
+    return {
+      scrollHeight: document.documentElement.scrollHeight,
+      viewportHeight: window.innerHeight || 800,
+      hasLazyCandidates: lazyEl !== null,
+    };
+  });
 
   if (!config.enabled) {
     return {
       enabled: false,
+      initialHeightPx: initialMetrics.scrollHeight,
+      finalHeightPx: initialMetrics.scrollHeight,
+      heightDeltaPx: 0,
+      iterations: 0,
+      stabilized: true,
+      infiniteScrollDetected: false,
+      truncatedByMaxHeight: false,
+      elapsedMs: Math.round(performance.now() - started),
+    };
+  }
+
+  if (
+    config.smartSkipShortPages &&
+    initialMetrics.scrollHeight <= initialMetrics.viewportHeight &&
+    !initialMetrics.hasLazyCandidates
+  ) {
+    return {
+      enabled: true,
       initialHeightPx: initialMetrics.scrollHeight,
       finalHeightPx: initialMetrics.scrollHeight,
       heightDeltaPx: 0,
@@ -39,9 +66,25 @@ export async function runLazyLoadScroll(
   let heightGrowthCount = 0;
   let truncatedByMaxHeight = false;
 
-  await page.evaluate(() => {
+  await page.evaluate((useObs) => {
     document.documentElement.style.scrollBehavior = "auto";
-  });
+    const w = window as unknown as {
+      __webintelMutCount?: number;
+      __webintelObs?: MutationObserver;
+    };
+    w.__webintelMutCount = 0;
+    if (useObs && document.body && !w.__webintelObs) {
+      w.__webintelObs = new MutationObserver((records) => {
+        w.__webintelMutCount = (w.__webintelMutCount ?? 0) + records.length;
+      });
+      w.__webintelObs.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["src", "srcset", "style", "class"],
+      });
+    }
+  }, config.useMutationObserver);
 
   while (iterations < config.maxIterations) {
     if (performance.now() - started >= config.timeoutMs) {
@@ -52,11 +95,14 @@ export async function runLazyLoadScroll(
     currentY += stepPx;
 
     const state = await page.evaluate((targetY) => {
+      const w = window as unknown as { __webintelMutCount?: number };
+      const mutsBefore = w.__webintelMutCount ?? 0;
       window.scrollTo(0, targetY);
       return {
         scrollY: window.scrollY,
         viewportHeight: window.innerHeight || 800,
         scrollHeight: document.documentElement.scrollHeight,
+        mutsBefore,
       };
     }, currentY);
 
@@ -64,30 +110,61 @@ export async function runLazyLoadScroll(
       await page.waitForTimeout(config.intervalMs);
     }
 
-    const postHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    const post = await page.evaluate(() => {
+      const w = window as unknown as { __webintelMutCount?: number };
+      const pendingImgs = Array.from(document.querySelectorAll<HTMLImageElement>("img")).filter(
+        (img) => !img.complete && Boolean(img.currentSrc || img.getAttribute("src")),
+      ).length;
+      return {
+        scrollHeight: document.documentElement.scrollHeight,
+        mutsNow: w.__webintelMutCount ?? 0,
+        pendingImgs,
+      };
+    });
 
-    if (postHeight > lastHeight) {
+    if (post.scrollHeight > lastHeight) {
       heightGrowthCount++;
-      lastHeight = postHeight;
+      lastHeight = post.scrollHeight;
       stableBottomCycles = 0;
-      if (postHeight >= config.maxHeightPx) {
+      if (post.scrollHeight >= config.maxHeightPx) {
         truncatedByMaxHeight = true;
         break;
       }
     }
 
-    const reachedBottom = state.scrollY + state.viewportHeight >= postHeight - 2;
+    const reachedBottom = state.scrollY + state.viewportHeight >= post.scrollHeight - 2;
     if (reachedBottom) {
-      await page.waitForTimeout(config.stabilizeMs);
-      const settledHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-      if (settledHeight > postHeight) {
+      const mutsOccurred = post.mutsNow > state.mutsBefore || post.pendingImgs > 0;
+      const waitDuration =
+        config.useMutationObserver && !mutsOccurred
+          ? Math.min(80, config.stabilizeMs)
+          : config.stabilizeMs;
+
+      await page.waitForTimeout(waitDuration);
+
+      const settled = await page.evaluate(() => {
+        const w = window as unknown as { __webintelMutCount?: number };
+        return {
+          scrollHeight: document.documentElement.scrollHeight,
+          mutsAfter: w.__webintelMutCount ?? 0,
+        };
+      });
+
+      if (settled.scrollHeight > post.scrollHeight) {
         heightGrowthCount++;
-        lastHeight = settledHeight;
+        lastHeight = settled.scrollHeight;
         stableBottomCycles = 0;
-        if (settledHeight >= config.maxHeightPx) {
+        if (settled.scrollHeight >= config.maxHeightPx) {
           truncatedByMaxHeight = true;
           break;
         }
+      } else if (
+        config.useMutationObserver &&
+        settled.mutsAfter === post.mutsNow &&
+        post.pendingImgs === 0
+      ) {
+        // Zero DOM mutations, zero pending images, and unchanged height -> stabilized in 1 check
+        break;
       } else {
         stableBottomCycles++;
         if (stableBottomCycles >= 2) {
@@ -97,15 +174,24 @@ export async function runLazyLoadScroll(
     }
   }
 
+  await page
+    .evaluate((shouldReset) => {
+      const w = window as unknown as { __webintelObs?: MutationObserver };
+      w.__webintelObs?.disconnect();
+      delete w.__webintelObs;
+      if (shouldReset) {
+        window.scrollTo(0, 0);
+      }
+    }, config.resetToTop)
+    .catch(() => {});
+
   if (config.resetToTop) {
-    await page.evaluate(() => {
-      window.scrollTo(0, 0);
-    });
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(40);
   }
 
   const finalHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-  const infiniteScrollDetected = truncatedByMaxHeight || (iterations >= config.maxIterations && heightGrowthCount >= 3);
+  const infiniteScrollDetected =
+    truncatedByMaxHeight || (iterations >= config.maxIterations && heightGrowthCount >= 3);
 
   return {
     enabled: true,

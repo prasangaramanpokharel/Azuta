@@ -12,6 +12,7 @@ import {
   captureInteractiveFlow,
   captureSections,
   captureViewport,
+  extractSectionsFromFullPageBuffer,
   type RawCaptureItem,
 } from "../capture/index.js";
 import { toWebIntelError, WebIntelError } from "../contracts/errors.js";
@@ -49,7 +50,12 @@ import {
   generateOptimizedCopy,
   validateImageIntegrity,
 } from "../processing/index.js";
-import { exportReportsForManifest, type WrittenReportFile } from "../reporting/index.js";
+import {
+  buildAiBrief,
+  exportReportsForManifest,
+  type AiBrief,
+  type WrittenReportFile,
+} from "../reporting/index.js";
 import { runLazyLoadScroll } from "../scroll/index.js";
 import {
   resolveAuthCredentials,
@@ -76,6 +82,7 @@ export interface JobRunContext {
 export interface JobRunOutcome {
   manifest: JobManifest;
   reports: WrittenReportFile[];
+  aiBrief: AiBrief;
   aiAnalysis?: AiAnalysisOutput | undefined;
 }
 
@@ -245,14 +252,18 @@ async function runSinglePageCapture(
 
         const appendSectionsIfRequested = async (includeSections: boolean) => {
           if (!includeSections) return;
-          const sections = await captureSections(page, {
+          const sectionOpts = {
             selectors: [],
             autoDiscoverLandmarks: true,
             format: job.capture.format,
             quality: job.capture.quality,
             omitBackground: job.capture.omitBackground,
             generateOptimizedCopy: job.capture.generateOptimizedCopy,
-          });
+          };
+          const masterFullPage = rawItems[0]?.pngBuffer;
+          const sections = masterFullPage
+            ? await extractSectionsFromFullPageBuffer(page, masterFullPage, sectionOpts)
+            : await captureSections(page, sectionOpts);
           rawItems.push(...sections.map((s) => ({ ...s, isSection: true })));
         };
 
@@ -363,7 +374,7 @@ async function runSinglePageCapture(
             format: item.format,
             expectedWidth: item.expectedWidth,
             expectedHeight: item.expectedHeight,
-            allowBlankImage: job.execution.allowBlankImage,
+            allowBlankImage: job.execution.allowBlankImage || Boolean(item.isSection),
             checkBottomStrip: item.checkBottomStrip,
           });
 
@@ -637,15 +648,48 @@ async function runSinglePageCapture(
   };
 }
 
+function applySpeedProfile(job: ResolvedCaptureJobInput): ResolvedCaptureJobInput {
+  const profile = job.execution.speedProfile;
+  if (profile === "fast") {
+    return {
+      ...job,
+      readiness: {
+        ...job.readiness,
+        networkQuietMs: Math.min(job.readiness.networkQuietMs, 200),
+        networkQuietTimeoutMs: Math.min(job.readiness.networkQuietTimeoutMs, 3_000),
+      },
+      scroll: {
+        ...job.scroll,
+        intervalMs: Math.min(job.scroll.intervalMs, 50),
+        stabilizeMs: Math.min(job.scroll.stabilizeMs, 120),
+        smartSkipShortPages: true,
+        useMutationObserver: true,
+      },
+    };
+  }
+  if (profile === "strict") {
+    return {
+      ...job,
+      scroll: {
+        ...job.scroll,
+        smartSkipShortPages: false,
+        useMutationObserver: false,
+      },
+    };
+  }
+  return job;
+}
+
 /**
- * Orchestrates a complete capture job (including responsive matrices & multi-page runs),
- * builds the validated JobManifest, persists it atomically, and generates requested reports.
+ * Orchestrates a complete capture job (including parallel responsive matrices & multi-page runs),
+ * builds the validated JobManifest, persists it atomically, and generates requested reports + ai-brief.json.
  */
 export async function executeCaptureJob(
   ctx: JobRunContext,
-  job: ResolvedCaptureJobInput,
+  rawJob: ResolvedCaptureJobInput,
   signal: AbortSignal,
 ): Promise<JobRunOutcome> {
+  const job = applySpeedProfile(rawJob);
   const jobId = job.jobId ?? generateJobId(job.url);
   const startedAt = new Date().toISOString();
   const t0 = performance.now();
@@ -658,9 +702,15 @@ export async function executeCaptureJob(
 
   try {
     if (job.capture.mode === "responsive") {
-      for (const vp of job.capture.viewports) {
-        const prefix = typeof vp === "string" ? vp : `${vp.width}x${vp.height}`;
-        const outcome = await runSinglePageCapture(ctx, job, jobId, job.url, vp, prefix, signal);
+      // Execute viewports concurrently through ContextPool's bounded semaphore
+      const outcomes = await Promise.all(
+        job.capture.viewports.map(async (vp) => {
+          const prefix = typeof vp === "string" ? vp : `${vp.width}x${vp.height}`;
+          const outcome = await runSinglePageCapture(ctx, job, jobId, job.url, vp, prefix, signal);
+          return { prefix, outcome };
+        }),
+      );
+      for (const { prefix, outcome } of outcomes) {
         if (!primaryOutcome) primaryOutcome = outcome;
         allArtifacts.push(...outcome.artifacts);
         allWarnings.push(...outcome.warnings.map((w) => `[${prefix}] ${w}`));
@@ -669,31 +719,50 @@ export async function executeCaptureJob(
     } else if (job.capture.mode === "multi-page") {
       const queueUrls = [job.url, ...job.capture.additionalUrls];
       const visited = new Set<string>();
+      const batchWidth = 3;
 
       while (queueUrls.length > 0 && visited.size < job.capture.maxPages) {
-        const nextUrl = queueUrls.shift()!;
-        if (visited.has(nextUrl)) continue;
-        visited.add(nextUrl);
+        const batch: string[] = [];
+        while (
+          queueUrls.length > 0 &&
+          batch.length < batchWidth &&
+          visited.size + batch.length < job.capture.maxPages
+        ) {
+          const candidate = queueUrls.shift()!;
+          if (!visited.has(candidate)) {
+            visited.add(candidate);
+            batch.push(candidate);
+          }
+        }
+        if (batch.length === 0) break;
 
-        const prefix = `page-${visited.size}-${sanitizeSlug(nextUrl, 20)}`;
-        const outcome = await runSinglePageCapture(
-          ctx,
-          job,
-          jobId,
-          nextUrl,
-          job.viewport,
-          prefix,
-          signal,
+        const batchOutcomes = await Promise.all(
+          batch.map(async (nextUrl, idx) => {
+            const prefix = `page-${visited.size - batch.length + idx + 1}-${sanitizeSlug(nextUrl, 20)}`;
+            const outcome = await runSinglePageCapture(
+              ctx,
+              job,
+              jobId,
+              nextUrl,
+              job.viewport,
+              prefix,
+              signal,
+            );
+            return { nextUrl, outcome };
+          }),
         );
-        if (!primaryOutcome) primaryOutcome = outcome;
-        allArtifacts.push(...outcome.artifacts);
-        allWarnings.push(...outcome.warnings.map((w) => `[${nextUrl}] ${w}`));
-        allErrors.push(...outcome.errors);
 
-        if (job.capture.crawlSameOrigin) {
-          for (const link of outcome.discoveredLinks) {
-            if (!visited.has(link) && queueUrls.length + visited.size < job.capture.maxPages * 2) {
-              queueUrls.push(link);
+        for (const { nextUrl, outcome } of batchOutcomes) {
+          if (!primaryOutcome) primaryOutcome = outcome;
+          allArtifacts.push(...outcome.artifacts);
+          allWarnings.push(...outcome.warnings.map((w) => `[${nextUrl}] ${w}`));
+          allErrors.push(...outcome.errors);
+
+          if (job.capture.crawlSameOrigin) {
+            for (const link of outcome.discoveredLinks) {
+              if (!visited.has(link) && queueUrls.length + visited.size < job.capture.maxPages * 2) {
+                queueUrls.push(link);
+              }
             }
           }
         }
@@ -754,6 +823,8 @@ export async function executeCaptureJob(
 
   await saveJobManifest(ctx.storage, manifest);
   const reports = await exportReportsForManifest(manifest, job.reporting.formats, ctx.storage);
+  const aiBrief = buildAiBrief(manifest);
+  await ctx.storage.writeText("reports", `${jobId}/ai-brief.json`, JSON.stringify(aiBrief, null, 2));
 
   let aiAnalysis: AiAnalysisOutput | undefined;
   if (ctx.aiAdapter && status !== "CANCELLED") {
@@ -771,5 +842,5 @@ export async function executeCaptureJob(
     }
   }
 
-  return { manifest, reports, aiAnalysis };
+  return { manifest, reports, aiBrief, aiAnalysis };
 }

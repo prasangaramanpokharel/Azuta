@@ -118,6 +118,46 @@ export const ImageAuditEntrySchema = z.object({
 });
 export type ImageAuditEntry = z.infer<typeof ImageAuditEntrySchema>;
 
+export const DesignIssueSeveritySchema = z.enum(["critical", "warning", "info"]);
+export type DesignIssueSeverity = z.infer<typeof DesignIssueSeveritySchema>;
+
+export const DesignIssueCategorySchema = z.enum([
+  "contrast",
+  "typography",
+  "tap-target",
+  "clipped-text",
+  "stuck-invisible",
+  "overflow",
+  "spacing-rhythm",
+  "icon-clutter",
+]);
+export type DesignIssueCategory = z.infer<typeof DesignIssueCategorySchema>;
+
+export const DesignIssueSchema = z.object({
+  severity: DesignIssueSeveritySchema,
+  category: DesignIssueCategorySchema,
+  selector: z.string(),
+  message: z.string(),
+  fixHint: z.string(),
+  measured: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+});
+export type DesignIssue = z.infer<typeof DesignIssueSchema>;
+
+export const DesignAuditResultSchema = z.object({
+  designScore: z.number().int().min(0).max(100),
+  summary: z.object({
+    contrastFailures: z.number().int().min(0),
+    tapTargetFailures: z.number().int().min(0),
+    clippedElements: z.number().int().min(0),
+    stuckInvisibleElements: z.number().int().min(0),
+    typographyWarnings: z.number().int().min(0),
+    iconClutterWarnings: z.number().int().min(0),
+    spacingWarnings: z.number().int().min(0),
+  }),
+  issues: z.array(DesignIssueSchema),
+});
+export type DesignAuditResult = z.infer<typeof DesignAuditResultSchema>;
+
 export const InspectionResultSchema = z.object({
   title: z.string(),
   lang: z.string().nullable(),
@@ -153,6 +193,7 @@ export const InspectionResultSchema = z.object({
     unlabeledInteractiveCount: z.number().int().min(0),
     duplicateIdCount: z.number().int().min(0),
   }),
+  designAudit: DesignAuditResultSchema.nullable().default(null),
 });
 export type InspectionResult = z.infer<typeof InspectionResultSchema>;
 

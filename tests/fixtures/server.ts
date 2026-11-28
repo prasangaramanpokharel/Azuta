@@ -201,6 +201,43 @@ export async function startFixtureServer(): Promise<FixtureServer> {
       return;
     }
 
+    if (reqUrl.pathname === "/design-flaws") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Design Flaws Fixture</title>
+  <style>
+    body { margin: 0; font-family: sans-serif; background: #ffffff; color: #0f172a; }
+    section { padding: 32px; }
+    .low-contrast { color: #cbd5e1; background: #ffffff; font-size: 14px; }
+    .tiny-btn { width: 24px; height: 24px; padding: 0; font-size: 10px; background: #1e293b; color: #fff; border: 0; }
+    .clipped-card { width: 80px; overflow: hidden; white-space: nowrap; background: #f1f5f9; }
+    .stuck-hidden { opacity: 0; height: 120px; background: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <section id="sec-hero">
+    <h1>Main Headline</h1>
+    <p class="low-contrast">Hard to read low contrast subtitle</p>
+    <button class="tiny-btn">Go</button>
+  </section>
+  <section id="sec-cards">
+    <div class="clipped-card">Very long clipped card label that overflows container</div>
+  </section>
+  <section id="sec-stuck" class="stuck-hidden">
+    <h2>Invisible Section</h2>
+  </section>
+  <section id="sec-footer">
+    <p>Footer section content</p>
+  </section>
+</body>
+</html>`);
+      return;
+    }
+
     if (reqUrl.pathname === "/asset.png") {
       const buf = Buffer.from(PNG_1X1_BASE64, "base64");
       res.writeHead(200, { "Content-Type": "image/png", "Content-Length": String(buf.length) });

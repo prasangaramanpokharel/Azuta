@@ -7,10 +7,14 @@ import { getPlaywrightVersion } from "../browser/engines.js";
 import {
   CaptureJobInputSchema,
   type CaptureJobInput,
+  type DevicePresetName,
   type ReportFormat,
 } from "../contracts/index.js";
 import { createCaptureEngine } from "../core/engine.js";
+import { startWebIntelMcpServer } from "../mcp/server.js";
+import { buildAiBrief } from "../reporting/ai-brief.js";
 import { LocalFilesystemStorage } from "../storage/filesystem.js";
+import { loadManifestFromPath } from "../storage/manifest.js";
 import { BaselineManager } from "../visual/baseline.js";
 
 const program = new Command();
@@ -59,6 +63,8 @@ program
   .option("--freeze-animations", "Disable CSS animations & transitions", false)
   .option("--pause-media", "Pause video/audio elements before capture", false)
   .option("--with-sections", "Also capture discovered page sections into pages/<route>/sections/", false)
+  .option("--fast", "Use fast speed profile for rapid iterations", false)
+  .option("--ai-brief", "Print compact aiBrief JSON instead of verbose paths", false)
   .option("--trace <mode>", "Playwright trace mode (off, on-failure, on)", "off")
   .option("--output <dir>", "Output directory", "./store")
   .option("--report <formats>", "Comma-separated report formats (json,html,markdown,junit,sarif)", "json,html")
@@ -114,27 +120,35 @@ program
         monitoring: {
           trace: opts.trace,
         },
+        execution: {
+          speedProfile: opts.fast ? "fast" : "balanced",
+        },
         reporting: {
           formats: parseReportFormats(opts.report),
         },
       });
 
-      console.log(
-        JSON.stringify(
-          {
-            jobId: outcome.manifest.jobId,
-            status: outcome.manifest.status,
-            httpStatus: outcome.manifest.httpStatus,
-            durationMs: outcome.manifest.durationMs,
-            artifacts: outcome.manifest.artifacts.map((a) => a.path),
-            reports: outcome.reports.map((r) => r.path),
-            warnings: outcome.manifest.warnings,
-            errors: outcome.manifest.errors,
-          },
-          null,
-          2,
-        ),
-      );
+      if (opts.aiBrief) {
+        console.log(JSON.stringify(outcome.aiBrief, null, 2));
+      } else {
+        console.log(
+          JSON.stringify(
+            {
+              jobId: outcome.manifest.jobId,
+              status: outcome.manifest.status,
+              httpStatus: outcome.manifest.httpStatus,
+              durationMs: outcome.manifest.durationMs,
+              designScore: outcome.aiBrief.designScore,
+              artifacts: outcome.manifest.artifacts.map((a) => a.path),
+              reports: outcome.reports.map((r) => r.path),
+              warnings: outcome.manifest.warnings,
+              errors: outcome.manifest.errors,
+            },
+            null,
+            2,
+          ),
+        );
+      }
       if (outcome.manifest.status === "FAILED") process.exitCode = 1;
     } finally {
       await engine.close();
@@ -269,6 +283,104 @@ program
     } finally {
       await engine.close();
     }
+  });
+
+program
+  .command("ui-check")
+  .description("Single-call UI/UX inspection: parallel responsive + Sharp sections + Design Audit + optional compare")
+  .argument("<url>", "Target http/https URL")
+  .option("--viewports <csv>", "Comma-separated presets", "desktop,iphone-15")
+  .option("--compare-with <jobId>", "Previous jobId to diff against")
+  .option("--bearer-env <var>", "Environment variable holding Bearer token")
+  .option("--dismiss <css...>", "Selectors to dismiss before capture")
+  .option("--mask <css...>", "Selectors to mask in diff comparisons")
+  .option("--output <dir>", "Output directory", "./store")
+  .option("--allow-private", "Allow localhost and private IP ranges", false)
+  .action(async (url: string, opts) => {
+    const viewports = String(opts.viewports)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean) as DevicePresetName[];
+
+    const engine = createCaptureEngine({
+      outputDir: opts.output,
+      concurrency: Math.max(2, viewports.length),
+      logLevel: "silent",
+      security: { allowPrivateNetworks: Boolean(opts.allowPrivate) },
+    });
+
+    try {
+      const outcome = await engine.run({
+        url,
+        capture: {
+          mode: "responsive",
+          viewports,
+          fullPage: true,
+          includeSections: true,
+        },
+        auth: opts.bearerEnv ? { bearerTokenEnv: opts.bearerEnv } : {},
+        domControls: {
+          dismissSelectors: opts.dismiss ?? [],
+          maskSelectors: opts.mask ?? [],
+        },
+        readiness: {
+          strategy: "hybrid",
+          freezeAnimations: true,
+          pauseMedia: true,
+        },
+        inspection: { enabled: true, depth: "standard", designAudit: true },
+        execution: { speedProfile: "fast" },
+        reporting: { formats: ["json", "html", "markdown"] },
+      });
+
+      let aiBrief = outcome.aiBrief;
+      const comparisons: Array<Record<string, unknown>> = [];
+
+      if (opts.compareWith) {
+        const prevManifest = await loadManifestFromPath(
+          path.join(opts.output, "metadata", opts.compareWith, "manifest.json"),
+        );
+        aiBrief = buildAiBrief(outcome.manifest, prevManifest);
+        for (const vp of viewports) {
+          const prevShot = prevManifest.artifacts.find(
+            (a) => a.kind === "screenshot" && a.id === `${vp}-full-page`,
+          );
+          const currShot = outcome.manifest.artifacts.find(
+            (a) => a.kind === "screenshot" && a.id === `${vp}-full-page`,
+          );
+          if (prevShot && currShot) {
+            const cmpOutDir = path.join(
+              opts.output,
+              "diffs",
+              outcome.manifest.jobId,
+              `vs-${opts.compareWith}`,
+              vp,
+            );
+            const cmp = await engine.compare(prevShot.path, currShot.path, { outDir: cmpOutDir });
+            comparisons.push({ viewport: vp, ...cmp.result });
+          }
+        }
+      }
+
+      console.log(JSON.stringify({ aiBrief, comparisons }, null, 2));
+      if (outcome.manifest.status === "FAILED") process.exitCode = 1;
+    } finally {
+      await engine.close();
+    }
+  });
+
+program
+  .command("mcp")
+  .description("Start warm persistent MCP stdio server for AI agents")
+  .option("--output <dir>", "Output directory", "./store")
+  .option("--concurrency <n>", "Concurrent contexts", (v) => Number(v), 3)
+  .option("--allow-private", "Allow localhost/private IPs by default", false)
+  .action(async (opts) => {
+    await startWebIntelMcpServer({
+      outputDir: opts.output,
+      concurrency: opts.concurrency,
+      allowPrivateNetworks: Boolean(opts.allowPrivate),
+    });
   });
 
 program

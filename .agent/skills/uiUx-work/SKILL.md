@@ -9,39 +9,30 @@ Use this skill whenever designing, auditing, or improving a landing page, web ap
 
 ---
 
-## 1. Core Loop (`/loop` or `/goal` Workflow)
+## 1. Fast Single-Call Loop (`/loop` or `/goal` Workflow)
 
-Run UI improvements as a deterministic **Capture -> Audit -> Edit -> Re-Capture -> Compare** loop:
+Run UI improvements as a deterministic **Capture + Design Audit -> Edit -> Re-Capture + Compare** loop:
 
-1. **Baseline Capture (Desktop + Tablet + Mobile + Sections)**:
+1. **Single-Call Baseline (`webintel_ui_check` MCP tool OR `webintel ui-check` CLI)**:
    ```bash
-   npx webintel capture <URL> \
-     --allow-private \
-     --mode responsive \
-     --with-sections \
-     --freeze-animations \
-     --pause-media \
-     --output ./webintel-store \
-     --report json,html,markdown,sarif
+   npx webintel ui-check <URL> --allow-private
    ```
-   > For very tall pages (>14,000px or 3x DPR mobile), `--with-sections` writes clean section screenshots under `./webintel-store/images/<jobId>/pages/<route>/<viewport>/sections/` so you can inspect every section individually without squinting at a tiny full-page zoom.
+   *(If connected via MCP, call `webintel_ui_check` directly—Chromium stays warm in memory with `0ms` cold launch on every repeat step!)*
+   - Automatically runs `desktop` + `iphone-15` **in parallel**, extracts all sections in `~25ms` via Sharp, runs deterministic WCAG contrast / tap-target / clipped-text / stuck-`opacity: 0` / icon-clutter Design Audit (`designScore` 0–100), and prints a compact `aiBrief`.
 
-2. **Inspect Visuals + `manifest.json` Together**:
-   - Open every viewport PNG (`desktop`, `tablet`, `iphone-15`) and section PNG.
-   - Read `./webintel-store/metadata/<jobId>/manifest.json` (`horizontalOverflowPx`, `imagesSummary`, `accessibilitySummary`, `consoleErrorCount`).
+2. **Inspect Visuals + `aiBrief` Together**:
+   - Review `aiBrief.topDesignIssues[]` (exact selector + `fixHint` + `designScore`) and open the desktop/mobile/section PNGs.
 
 3. **Apply Focused Code Improvements** (following the 5 Audit Pillars below).
 
-4. **Re-Capture & Deterministic Compare**:
+4. **Single-Call Re-Capture & Auto-Compare (`webintel_ui_loop_step` MCP tool OR CLI)**:
    ```bash
-   npx webintel compare \
-     ./webintel-store/images/<beforeJobId>/pages/<route>/desktop/full-page.png \
-     ./webintel-store/images/<afterJobId>/pages/<route>/desktop/full-page.png \
-     --out-dir ./webintel-store/compare/desktop-iter-1
+   npx webintel ui-check <URL> --allow-private --compare-with <beforeJobId>
    ```
-   Inspect `diff.png` + `comparison.json` (`diffPercent`, `ssim`, `regions[]`) to verify every visual edit landed without breaking neighboring sections.
+   Returns `designScoreDelta`, `diffPercent`, `ssim`, and `diff.png` in one call!
 
 5. **Repeat** until all acceptance gates pass:
+   - `designScore >= 90` with zero `critical` design issues
    - `horizontalOverflowPx === 0` on `desktop`, `tablet`, and `iphone-15`
    - `consoleErrorCount === 0` and `pageErrorCount === 0`
    - `imagesSummary.broken === 0`

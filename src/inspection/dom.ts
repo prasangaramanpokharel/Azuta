@@ -7,6 +7,7 @@ import type {
 } from "../contracts/schemas/manifest.schema.js";
 import type { SecretScrubber } from "../security/redactor.js";
 import { collectAccessibilitySummary } from "./accessibility.js";
+import { runDesignAudit } from "./design-audit.js";
 
 /**
  * Extracts structured DOM, SEO metadata, headings, link summary, and image audit
@@ -157,6 +158,8 @@ export async function inspectWebsite(
     config.includeAccessibilityTree && config.depth !== "shallow",
   );
 
+  const designAudit = config.designAudit ? await runDesignAudit(page) : null;
+
   return {
     ...domData,
     canonicalUrl: domData.canonicalUrl ? scrubber.sanitizeUrl(domData.canonicalUrl) : null,
@@ -165,5 +168,6 @@ export async function inspectWebsite(
       entries: sanitizedEntries,
     },
     accessibilitySummary,
+    designAudit,
   };
 }

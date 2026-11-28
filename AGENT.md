@@ -59,10 +59,16 @@ Power flags:
 - `--freeze-animations`: disable CSS animations/transitions and caret blinking
 - `--pause-media`: pause `<video>`/`<audio>` at `currentTime = 0`
 - `--with-sections`: also capture auto-discovered semantic sections into `pages/<route>/sections/`
+- `--fast`: enable `speedProfile: "fast"` (short network quiet + mutation-aware scroll)
+- `--ai-brief`: print compact `aiBrief` JSON (`~1.5 KB` with `designScore` & `topDesignIssues`)
 - `--trace <mode>`: `off`, `on-failure`, `on` (saves Playwright `trace.zip`)
 - `--output <dir>`: artifact root directory (default `./store`)
 - `--report <csv>`: comma-separated formats: `json`, `html`, `markdown`, `junit`, `sarif`
 - `--allow-private`: permit localhost and private network targets (for local dev servers)
+
+### Single-Call AI & MCP Subcommands
+- `webintel ui-check <url> [--viewports desktop,iphone-15] [--compare-with <prevJobId>] [--allow-private]` — 1-call parallel responsive + Sharp sections + deterministic WCAG/typography/tap-target Design Audit + compact `aiBrief`
+- `webintel mcp [--output ./store] [--concurrency 3] [--allow-private]` — Starts warm stdio MCP server (`webintel_ui_check`, `webintel_ui_loop_step`, `webintel_interactive_test`, `webintel_seo_audit`, `webintel_compare`, `webintel_approve_baseline`)
 
 ### Other Subcommands
 - `webintel audit <url> [--output ./store] [--report json,html,markdown,sarif] [--allow-private]`

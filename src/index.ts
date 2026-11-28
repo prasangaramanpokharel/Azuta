@@ -11,3 +11,4 @@ export * from "./visual/index.js";
 export * from "./storage/index.js";
 export * from "./reporting/index.js";
 export * from "./core/index.js";
+export * from "./mcp/index.js";
