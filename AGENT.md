@@ -58,6 +58,7 @@ Power flags:
 - `--hide <css...>`: set `visibility: hidden` on noisy dynamic elements
 - `--freeze-animations`: disable CSS animations/transitions and caret blinking
 - `--pause-media`: pause `<video>`/`<audio>` at `currentTime = 0`
+- `--with-sections`: also capture auto-discovered semantic sections into `pages/<route>/sections/`
 - `--trace <mode>`: `off`, `on-failure`, `on` (saves Playwright `trace.zip`)
 - `--output <dir>`: artifact root directory (default `./store`)
 - `--report <csv>`: comma-separated formats: `json`, `html`, `markdown`, `junit`, `sarif`
@@ -66,10 +67,23 @@ Power flags:
 ### Other Subcommands
 - `webintel audit <url> [--output ./store] [--report json,html,markdown,sarif] [--allow-private]`
 - `webintel batch <config.json> [--output ./store] [--concurrency 3]`
-- `webintel compare <baseline> <current> [--diff-out ./diff.png] [--max-diff-percent 0.1] [--min-ssim 0.98]`
+- `webintel compare <baseline> <current> [--diff-out ./diff.png] [--out-dir ./compare-dir] [--max-diff-percent 0.1] [--min-ssim 0.98]`
 - `webintel baseline <list | approve <key> <imagePath> | prune <key>> [--output ./store]`
 - `webintel report --input <manifestOrMetadataDir> [--output ./store] [--formats json,html,markdown]`
 - `webintel doctor`
+
+---
+
+## 3.1 Modular Agent Skills Map (`.agent/skills/`)
+
+Load the relevant skill before executing specialized workflows:
+
+| Skill Path | Purpose |
+| --- | --- |
+| [webintel-master](.agent/skills/webintel-master/SKILL.md) | Unified router for capture modes, hierarchical `pages/<route>/` folder structure, and tall-page / section-chunked workflows |
+| [uiUx-work](.agent/skills/uiUx-work/SKILL.md) | `/loop` iterative UI/UX improvement workflow, existing component reuse, icon discipline, section content clarity, and layout positioning checks |
+| [e2e-testing](.agent/skills/e2e-testing/SKILL.md) | Interactive step flows, protected URLs with origin-scoped `bearerTokenEnv`, visual regression CI gates, and failure-only traces |
+| [seo-master](.agent/skills/seo-master/SKILL.md) | High-scale technical SEO, heading/meta/canonical/OG audits, broken assets, Core Web Vitals, and same-origin multi-page crawls |
 
 ---
 
@@ -216,8 +230,8 @@ const engine = createCaptureEngine({
 ## 6. How AI Agents Should Read Outputs & Diagnose Failures
 
 ### Output Directory Layout (`outputDir`, default `./store`)
-- `store/images/<jobId>/` — Captured PNG/JPEG/WebP files (+ optional `-optimized.webp`)
-- `store/diffs/<jobId>/diff.png` — Visual regression overlay (magenta/cyan diff pixels, blue-tinted masks)
+- `store/images/<jobId>/pages/<routePath>/` — Hierarchical route folders (`index` for `/`, `iccron` for `/iccron`, `iccron/pricing` for `/iccron/pricing`) containing `full-page.png`, `<viewport>/full-page.png`, and `sections/*.png` (+ optional optimized WebP or JPEG fallback for >16,383px tall mobile canvases)
+- `store/diffs/<jobId>/<routePath>/<viewport?>/` — Visual regression `diff.png` + `comparison.json` (and standalone `compare --out-dir` bundles: `baseline.png`, `current.png`, `diff.png`, `comparison.json`)
 - `store/metadata/<jobId>/manifest.json` — Canonical `JobManifest` (`schemaVersion: "1.0.0"`)
 - `store/reports/<jobId>/` — `report.json`, `report.html`, `summary.md`, `junit.xml`, `report.sarif`
 - `store/traces/<jobId>/trace.zip` — Playwright trace (when `monitoring.trace` is `on` or `on-failure`)

@@ -58,6 +58,7 @@ program
   .option("--dismiss <css...>", "Selectors to click/dismiss before capture")
   .option("--freeze-animations", "Disable CSS animations & transitions", false)
   .option("--pause-media", "Pause video/audio elements before capture", false)
+  .option("--with-sections", "Also capture discovered page sections into pages/<route>/sections/", false)
   .option("--trace <mode>", "Playwright trace mode (off, on-failure, on)", "off")
   .option("--output <dir>", "Output directory", "./store")
   .option("--report <formats>", "Comma-separated report formats (json,html,markdown,junit,sarif)", "json,html")
@@ -79,6 +80,7 @@ program
             }
           : opts.device;
 
+      const withSections = Boolean(opts.withSections);
       const captureMode =
         opts.mode === "element"
           ? { mode: "element" as const, selector: opts.selector ?? "body", format: opts.format, quality: opts.quality }
@@ -87,8 +89,8 @@ program
             : opts.mode === "section"
               ? { mode: "section" as const, format: opts.format, quality: opts.quality }
               : opts.mode === "responsive"
-                ? { mode: "responsive" as const, format: opts.format, quality: opts.quality }
-                : { mode: "full-page" as const, format: opts.format, quality: opts.quality };
+                ? { mode: "responsive" as const, format: opts.format, quality: opts.quality, includeSections: withSections }
+                : { mode: "full-page" as const, format: opts.format, quality: opts.quality, includeSections: withSections };
 
       const outcome = await engine.run({
         url,
@@ -205,6 +207,7 @@ program
   .argument("<baseline>", "Baseline image path")
   .argument("<current>", "Current image path")
   .option("--diff-out <path>", "Output path for diff PNG")
+  .option("--out-dir <dir>", "Write structured folder (baseline.png, current.png, diff.png, comparison.json)")
   .option("--max-diff-percent <n>", "Max allowed changed percent", (v) => Number(v), 0.1)
   .option("--min-ssim <n>", "Minimum allowed SSIM", (v) => Number(v), 0.98)
   .action(async (baseline: string, current: string, opts) => {
@@ -212,6 +215,7 @@ program
     try {
       const cmp = await engine.compare(baseline, current, {
         diffOutputPath: opts.diffOut,
+        outDir: opts.outDir,
         maxDiffPercent: opts.maxDiffPercent,
         minSsim: opts.minSsim,
       });

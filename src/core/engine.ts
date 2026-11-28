@@ -218,20 +218,36 @@ export class WebsiteCapture extends EventEmitter<EngineEventMap> {
   async compare(
     baselinePath: string,
     currentPath: string,
-    options: Partial<VisualCompareConfig> & { diffOutputPath?: string } = {},
+    options: Partial<VisualCompareConfig> & { diffOutputPath?: string; outDir?: string } = {},
   ): Promise<CompareVisualOutput> {
+    const fs = await import("node:fs/promises");
+    const path = await import("node:path");
     const cfg = VisualCompareConfigSchema.parse({ enabled: true, ...options });
+    const diffImagePath =
+      options.diffOutputPath ??
+      (options.outDir ? path.join(path.resolve(options.outDir), "diff.png") : null);
+
     const out = await compareImages(baselinePath, currentPath, cfg, {
       baselinePath,
       currentPath,
-      diffImagePath: options.diffOutputPath ?? null,
+      diffImagePath,
     });
-    if (options.diffOutputPath && out.diffPngBuffer) {
-      const fs = await import("node:fs/promises");
-      const path = await import("node:path");
-      await fs.mkdir(path.dirname(options.diffOutputPath), { recursive: true });
-      await fs.writeFile(options.diffOutputPath, out.diffPngBuffer);
+
+    if (diffImagePath && out.diffPngBuffer) {
+      await fs.mkdir(path.dirname(diffImagePath), { recursive: true });
+      await fs.writeFile(diffImagePath, out.diffPngBuffer);
     }
+
+    if (options.outDir) {
+      const dir = path.resolve(options.outDir);
+      await fs.mkdir(dir, { recursive: true });
+      await Promise.all([
+        fs.copyFile(path.resolve(baselinePath), path.join(dir, "baseline.png")),
+        fs.copyFile(path.resolve(currentPath), path.join(dir, "current.png")),
+        fs.writeFile(path.join(dir, "comparison.json"), JSON.stringify(out.result, null, 2)),
+      ]);
+    }
+
     return out;
   }
 

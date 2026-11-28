@@ -49,6 +49,7 @@ export class HtmlReportExporter implements ReportExporter {
       })
       .join("\n");
 
+    const diffArtifact = manifest.artifacts.find((a) => a.kind === "diff");
     const visualHtml = manifest.visualComparison
       ? `<section class="panel">
           <h2>Visual Comparison <span class="badge ${manifest.visualComparison.passed ? "ok" : "err"}">${manifest.visualComparison.passed ? "PASSED" : "FAILED"}</span></h2>
@@ -58,7 +59,7 @@ export class HtmlReportExporter implements ReportExporter {
             <div class="card"><div class="label">Diff Regions</div><div class="value">${manifest.visualComparison.regions.length}</div></div>
             <div class="card"><div class="label">Applied Masks</div><div class="value">${manifest.visualComparison.appliedMasks.length}</div></div>
           </div>
-          ${manifest.visualComparison.diffImagePath ? `<div class="diff-wrap"><img src="../../diffs/${esc(manifest.jobId)}/diff.png" alt="Visual Diff" /></div>` : ""}
+          ${diffArtifact ? `<div class="diff-wrap"><img src="../../diffs/${esc(diffArtifact.relativePath)}" alt="Visual Diff" /></div>` : ""}
         </section>`
       : "";
 

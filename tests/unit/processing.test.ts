@@ -63,9 +63,28 @@ describe("processing: encoding, stitching & integrity validation", () => {
     expect(webp.mimeType).toBe("image/webp");
 
     const opt = await generateOptimizedCopy(png, 200);
-    const optMeta = await sharp(opt).metadata();
+    expect(opt.ext).toBe("webp");
+    expect(opt.mimeType).toBe("image/webp");
+    const optMeta = await sharp(opt.buffer).metadata();
     expect(optMeta.width).toBe(200);
     expect(optMeta.format).toBe("webp");
+  });
+
+  it("falls back gracefully to JPEG preview when tall mobile capture exceeds WebP 16,383px limit", async () => {
+    // Simulates a tall iphone-15 3x DPR PNG (1179 x 17500)
+    const tallMobilePng = await makePatternedPng(1179, 17_500);
+    const opt = await generateOptimizedCopy(tallMobilePng, 1440);
+    expect(opt.ext).toBe("jpg");
+    expect(opt.mimeType).toBe("image/jpeg");
+    expect(opt.warning).toContain("16383");
+    const optMeta = await sharp(opt.buffer).metadata();
+    expect(optMeta.format).toBe("jpeg");
+    expect(optMeta.height).toBe(17_500);
+
+    // Explicit primary WebP format fails with clear actionable error rather than opaque Sharp crash
+    await expect(
+      encodeImageBuffer(tallMobilePng, { format: "webp", quality: 90 }),
+    ).rejects.toThrow(/16383px/);
   });
 
   it("rejects blank frames and corrupt buffers, and flags blank bottom strips on tall pages", async () => {

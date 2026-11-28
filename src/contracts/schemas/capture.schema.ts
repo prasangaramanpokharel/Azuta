@@ -96,6 +96,7 @@ export const CaptureModeConfigSchema = z.discriminatedUnion("mode", [
     quality: z.number().int().min(1).max(100).default(100),
     omitBackground: z.boolean().default(false),
     generateOptimizedCopy: z.boolean().default(false),
+    includeSections: z.boolean().default(false),
   }),
   z.object({
     mode: z.literal("viewport"),
@@ -131,6 +132,7 @@ export const CaptureModeConfigSchema = z.discriminatedUnion("mode", [
     quality: z.number().int().min(1).max(100).default(100),
     omitBackground: z.boolean().default(false),
     generateOptimizedCopy: z.boolean().default(false),
+    includeSections: z.boolean().default(false),
   }),
   z.object({
     mode: z.literal("interactive"),
@@ -151,6 +153,7 @@ export const CaptureModeConfigSchema = z.discriminatedUnion("mode", [
     quality: z.number().int().min(1).max(100).default(100),
     omitBackground: z.boolean().default(false),
     generateOptimizedCopy: z.boolean().default(false),
+    includeSections: z.boolean().default(false),
   }),
 ]);
 export type CaptureModeConfig = z.infer<typeof CaptureModeConfigSchema>;
@@ -173,6 +176,7 @@ export const CaptureJobInputSchema = z.object({
     quality: 100,
     omitBackground: false,
     generateOptimizedCopy: false,
+    includeSections: false,
   }),
   viewport: ViewportInputSchema.default("desktop"),
   auth: AuthConfigSchema,

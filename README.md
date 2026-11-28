@@ -191,9 +191,13 @@ npx webintel batch ./configs/audit-ci.json --concurrency 3
 
 This repository includes [AGENT.md](AGENT.md), a structured operational manual specifically written for AI coding and QA agents (Google Antigravity, Claude Code, Codex, Cursor, etc.).
 
-### 1. Give Your AI Agent the Manual
-- **In this repo**: Agents automatically discover [AGENT.md](AGENT.md).
-- **In another project**: Install `@skillfullstack/webintel` and copy or reference `AGENT.md` in your project's `AGENTS.md` / `CLAUDE.md` / `.cursorrules` so your agent knows every flag, error code, and manifest field.
+### 1. Give Your AI Agent the Manual & Skills
+- **In this repo**: Agents automatically discover [AGENT.md](AGENT.md) and modular skills under `.agent/skills/`:
+  - [`.agent/skills/webintel-master/SKILL.md`](.agent/skills/webintel-master/SKILL.md) — Master orchestrator & large-page workflows
+  - [`.agent/skills/uiUx-work/SKILL.md`](.agent/skills/uiUx-work/SKILL.md) — `/loop` UI/UX audit, component reuse, icon discipline, section content & layout positioning
+  - [`.agent/skills/e2e-testing/SKILL.md`](.agent/skills/e2e-testing/SKILL.md) — Interactive user journeys, Bearer auth testing & CI visual gates
+  - [`.agent/skills/seo-master/SKILL.md`](.agent/skills/seo-master/SKILL.md) — High-scale SEO, heading/meta/a11y, CWV & multi-page crawls
+- **In another project**: Install `@skillfullstack/webintel` and copy or reference `AGENT.md` + `.agent/skills/` into your project so your agent knows every flag, error code, and manifest field.
 
 ### 2. Copy-Paste Prompt for Any AI Agent
 Give your AI agent a prompt like this:
@@ -217,13 +221,13 @@ Give your AI agent a prompt like this:
 
 ```text
 store/
-├── images/<jobId>/       # Canonical PNG/JPEG/WebP + optional -optimized.webp
-├── diffs/<jobId>/        # Visual diff overlays (magenta/cyan diffs, blue masks)
-├── metadata/<jobId>/     # Canonical manifest.json (schemaVersion "1.0.0")
-├── reports/<jobId>/      # report.json, report.html, summary.md, junit.xml, report.sarif
-├── traces/<jobId>/       # Playwright trace.zip (when trace is "on" or "on-failure")
-├── videos/<jobId>/       # Session video.webm (when video is "on" or "on-failure")
-└── baselines/            # Approved baseline snapshots & metadata
+├── images/<jobId>/pages/<route>/   # Hierarchical index/nested pages, viewports & sections/*.png
+├── diffs/<jobId>/<route>/          # diff.png + comparison.json (and compare --out-dir bundles)
+├── metadata/<jobId>/               # Canonical manifest.json (schemaVersion "1.0.0")
+├── reports/<jobId>/                # report.json, report.html, summary.md, junit.xml, report.sarif
+├── traces/<jobId>/                 # Playwright trace.zip (when trace is "on" or "on-failure")
+├── videos/<jobId>/                 # Session video.webm (when video is "on" or "on-failure")
+└── baselines/                      # Approved baseline snapshots & metadata
 ```
 
 ---

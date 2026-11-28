@@ -1,5 +1,8 @@
 import sharp from "sharp";
+import { WebIntelError } from "../contracts/errors.js";
 import type { ImageFormat } from "../contracts/schemas/common.schema.js";
+
+export const MAX_WEBP_DIMENSION = 16_383;
 
 export interface EncodeImageOptions {
   format: ImageFormat;
@@ -13,8 +16,16 @@ export interface TileInput {
   left: number;
 }
 
+export interface OptimizedCopyResult {
+  buffer: Buffer;
+  mimeType: string;
+  ext: "webp" | "jpg";
+  warning?: string | undefined;
+}
+
 /**
- * Encodes a PNG screenshot buffer into the requested target format respecting alpha/lossy rules.
+ * Encodes a PNG screenshot buffer into the requested target format respecting alpha/lossy
+ * and codec dimension limits.
  */
 export async function encodeImageBuffer(
   pngBuffer: Buffer,
@@ -39,7 +50,19 @@ export async function encodeImageBuffer(
       return { buffer: out, mimeType: "image/jpeg" };
     }
     case "webp": {
-      const out = await pipeline
+      const meta = await pipeline.metadata();
+      const w = meta.width ?? 0;
+      const h = meta.height ?? 0;
+      if (w > MAX_WEBP_DIMENSION || h > MAX_WEBP_DIMENSION) {
+        throw new WebIntelError({
+          code: "CAPTURE_FAILED",
+          origin: "engine",
+          retryable: false,
+          message: `Image dimensions ${w}x${h} exceed WebP ${MAX_WEBP_DIMENSION}px limit; use "png" or "jpeg" for ultra-tall captures`,
+          details: { width: w, height: h, maxWebpDimension: MAX_WEBP_DIMENSION },
+        });
+      }
+      const out = await sharp(pngBuffer)
         .webp(
           options.quality === 100
             ? { lossless: true }
@@ -52,18 +75,42 @@ export async function encodeImageBuffer(
 }
 
 /**
- * Generates a lightweight WebP preview derivative alongside lossless master captures.
+ * Generates a lightweight preview derivative alongside lossless master captures.
+ * Automatically falls back to optimized JPEG when dimensions exceed WebP's 16,383px limit
+ * (such as tall 3x DPR mobile full-page captures).
  */
 export async function generateOptimizedCopy(
   buffer: Buffer,
   maxWidth = 1440,
-): Promise<Buffer> {
+): Promise<OptimizedCopyResult> {
   const meta = await sharp(buffer).metadata();
+  const origWidth = meta.width ?? maxWidth;
+  const origHeight = meta.height ?? 0;
+  const targetWidth = Math.min(origWidth, maxWidth);
+  const projectedHeight =
+    origWidth > 0 ? Math.round(origHeight * (targetWidth / origWidth)) : origHeight;
+
   const pipeline = sharp(buffer);
-  if (meta.width && meta.width > maxWidth) {
+  if (origWidth > maxWidth) {
     pipeline.resize({ width: maxWidth, withoutEnlargement: true });
   }
-  return pipeline.webp({ quality: 82 }).toBuffer();
+
+  if (targetWidth <= MAX_WEBP_DIMENSION && projectedHeight <= MAX_WEBP_DIMENSION) {
+    const out = await pipeline.webp({ quality: 82 }).toBuffer();
+    return { buffer: out, mimeType: "image/webp", ext: "webp" };
+  }
+
+  const jpgOut = await pipeline
+    .flatten({ background: "#ffffff" })
+    .jpeg({ quality: 82, mozjpeg: true })
+    .toBuffer();
+
+  return {
+    buffer: jpgOut,
+    mimeType: "image/jpeg",
+    ext: "jpg",
+    warning: `Scaled preview height (${projectedHeight}px) exceeds WebP ${MAX_WEBP_DIMENSION}px limit; generated optimized JPEG preview instead`,
+  };
 }
 
 /**

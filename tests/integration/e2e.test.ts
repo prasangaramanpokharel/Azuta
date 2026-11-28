@@ -186,4 +186,47 @@ describe("integration: end-to-end engine, baselines, reports, AI hook & CLI", ()
     const repFiles = JSON.parse(rep.stdout);
     expect(repFiles).toHaveLength(2);
   });
+
+  it("handles tall iphone-15 with generateOptimizedCopy, nested route/section folders & compare outDir", async () => {
+    const engine = createCaptureEngine({
+      outputDir: storeDir,
+      logLevel: "silent",
+      security: { allowlist: ["127.0.0.1"] },
+    });
+
+    try {
+      const tallMobile = await engine.run({
+        url: `${server.baseUrl}/long-page`,
+        viewport: "iphone-15",
+        capture: {
+          mode: "full-page",
+          format: "png",
+          quality: 100,
+          generateOptimizedCopy: true,
+          includeSections: true,
+        },
+        scroll: { enabled: true, intervalMs: 15, stabilizeMs: 50 },
+        tiling: { maxNativeHeightPx: 4000, maxTiles: 45 },
+        reporting: { formats: ["json", "html"] },
+      });
+
+      // Succeeds without crashing even when 3x DPR height exceeds WebP 16,383px limit
+      expect(["SUCCESS", "PARTIAL"]).toContain(tallMobile.manifest.status);
+      const fullShot = tallMobile.manifest.artifacts.find((a) => a.id === "full-page");
+      expect(fullShot?.relativePath).toContain("/pages/long-page/full-page.png");
+      const optShot = tallMobile.manifest.artifacts.find((a) => a.kind === "optimized-screenshot");
+      expect(optShot).toBeDefined();
+
+      // Verify structured compare outDir
+      const cmpDir = path.join(storeDir, "compare-bundle");
+      const cmp = await engine.compare(fullShot!.path, fullShot!.path, { outDir: cmpDir });
+      expect(cmp.result.passed).toBe(true);
+      const files = await fs.readdir(cmpDir);
+      expect(files).toEqual(
+        expect.arrayContaining(["baseline.png", "current.png", "diff.png", "comparison.json"]),
+      );
+    } finally {
+      await engine.close();
+    }
+  }, 60_000);
 });

@@ -57,7 +57,11 @@ import {
   type DnsLookupFn,
 } from "../security/index.js";
 import { saveJobManifest } from "../storage/manifest.js";
-import { generateJobId } from "../storage/naming.js";
+import {
+  buildCaptureRelativePath,
+  generateJobId,
+  urlToRoutePath,
+} from "../storage/naming.js";
 import { BaselineManager, compareImages } from "../visual/index.js";
 
 export interface JobRunContext {
@@ -232,7 +236,26 @@ async function runSinglePageCapture(
         }
 
         // Capture phase
-        const rawItems: RawCaptureItem[] = [];
+        const routePath = urlToRoutePath(targetUrl);
+        const viewportLabel =
+          job.capture.mode === "responsive"
+            ? artifactPrefix || resolvedViewport.preset || `${resolvedViewport.width}x${resolvedViewport.height}`
+            : undefined;
+        const rawItems: Array<RawCaptureItem & { isSection?: boolean | undefined }> = [];
+
+        const appendSectionsIfRequested = async (includeSections: boolean) => {
+          if (!includeSections) return;
+          const sections = await captureSections(page, {
+            selectors: [],
+            autoDiscoverLandmarks: true,
+            format: job.capture.format,
+            quality: job.capture.quality,
+            omitBackground: job.capture.omitBackground,
+            generateOptimizedCopy: job.capture.generateOptimizedCopy,
+          });
+          rawItems.push(...sections.map((s) => ({ ...s, isSection: true })));
+        };
+
         switch (job.capture.mode) {
           case "full-page": {
             rawItems.push(
@@ -245,6 +268,7 @@ async function runSinglePageCapture(
                 tiling: job.tiling,
               }),
             );
+            await appendSectionsIfRequested(job.capture.includeSections);
             break;
           }
           case "viewport": {
@@ -273,16 +297,15 @@ async function runSinglePageCapture(
             break;
           }
           case "section": {
-            rawItems.push(
-              ...(await captureSections(page, {
-                selectors: job.capture.selectors,
-                autoDiscoverLandmarks: job.capture.autoDiscoverLandmarks,
-                format: job.capture.format,
-                quality: job.capture.quality,
-                omitBackground: job.capture.omitBackground,
-                generateOptimizedCopy: job.capture.generateOptimizedCopy,
-              })),
-            );
+            const sections = await captureSections(page, {
+              selectors: job.capture.selectors,
+              autoDiscoverLandmarks: job.capture.autoDiscoverLandmarks,
+              format: job.capture.format,
+              quality: job.capture.quality,
+              omitBackground: job.capture.omitBackground,
+              generateOptimizedCopy: job.capture.generateOptimizedCopy,
+            });
+            rawItems.push(...sections.map((s) => ({ ...s, isSection: true })));
             break;
           }
           case "responsive":
@@ -308,6 +331,7 @@ async function runSinglePageCapture(
                 }),
               );
             }
+            await appendSectionsIfRequested(job.capture.includeSections);
             break;
           }
           case "interactive": {
@@ -328,7 +352,7 @@ async function runSinglePageCapture(
           }
         }
 
-        // Encode, validate, and persist captures
+        // Encode, validate, and persist captures into hierarchical pages/<routePath>/<viewport?>/<sections?>/
         for (const item of rawItems) {
           const encoded = await encodeImageBuffer(item.pngBuffer, {
             format: item.format,
@@ -347,8 +371,14 @@ async function runSinglePageCapture(
             warnings.push(`${item.id}: ${w}`);
           }
 
-          const filename = `${artifactPrefix ? `${artifactPrefix}-` : ""}${item.id}.${item.format}`;
-          const relPath = `${jobId}/${filename}`;
+          const filename = `${item.id}.${item.format}`;
+          const relPath = buildCaptureRelativePath({
+            jobId,
+            routePath,
+            viewportLabel,
+            isSection: item.isSection,
+            filename,
+          });
           const savedPath = await ctx.storage.writeBuffer("images", relPath, encoded.buffer);
 
           artifacts.push({
@@ -366,19 +396,34 @@ async function runSinglePageCapture(
           });
 
           if (item.generateOptimizedCopy) {
-            const optBuf = await generateOptimizedCopy(item.pngBuffer);
-            const optName = `${artifactPrefix ? `${artifactPrefix}-` : ""}${item.id}-optimized.webp`;
-            const optRel = `${jobId}/${optName}`;
-            const optPath = await ctx.storage.writeBuffer("images", optRel, optBuf);
-            artifacts.push({
-              id: `${artifactPrefix ? `${artifactPrefix}-` : ""}${item.id}-optimized`,
-              kind: "optimized-screenshot",
-              label: `${item.label} (Optimized WebP)`,
-              path: optPath,
-              relativePath: optRel,
-              mimeType: "image/webp",
-              byteSize: optBuf.byteLength,
-            });
+            try {
+              const opt = await generateOptimizedCopy(item.pngBuffer);
+              if (opt.warning) {
+                warnings.push(`${item.id}: ${opt.warning}`);
+              }
+              const optName = `${item.id}-optimized.${opt.ext}`;
+              const optRel = buildCaptureRelativePath({
+                jobId,
+                routePath,
+                viewportLabel,
+                isSection: item.isSection,
+                filename: optName,
+              });
+              const optPath = await ctx.storage.writeBuffer("images", optRel, opt.buffer);
+              artifacts.push({
+                id: `${artifactPrefix ? `${artifactPrefix}-` : ""}${item.id}-optimized`,
+                kind: "optimized-screenshot",
+                label: `${item.label} (Optimized ${opt.ext.toUpperCase()})`,
+                path: optPath,
+                relativePath: optRel,
+                mimeType: opt.mimeType,
+                byteSize: opt.buffer.byteLength,
+              });
+            } catch (optErr) {
+              warnings.push(
+                `${item.id}: Optimized preview generation failed (${optErr instanceof Error ? optErr.message : String(optErr)})`,
+              );
+            }
           }
         }
 
@@ -422,8 +467,8 @@ async function runSinglePageCapture(
 
           if (baselinePath) {
             const combinedMasks = [...job.visual.masks, ...domCtrl.resolvedMaskRects];
-            const diffFilename = `${artifactPrefix ? `${artifactPrefix}-` : ""}diff.png`;
-            const diffRel = `${jobId}/${diffFilename}`;
+            const diffPrefix = [jobId, routePath, viewportLabel].filter(Boolean).join("/");
+            const diffRel = `${diffPrefix}/diff.png`;
             const diffTargetPath = ctx.storage.resolvePath("diffs", diffRel);
 
             const cmp = await compareImages(
@@ -437,6 +482,12 @@ async function runSinglePageCapture(
               },
             );
             visualComparison = cmp.result;
+
+            await ctx.storage.writeText(
+              "diffs",
+              `${diffPrefix}/comparison.json`,
+              JSON.stringify(cmp.result, null, 2),
+            );
 
             if (cmp.diffPngBuffer) {
               const savedDiffPath = await ctx.storage.writeBuffer("diffs", diffRel, cmp.diffPngBuffer);

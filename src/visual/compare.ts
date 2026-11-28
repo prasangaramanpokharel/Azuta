@@ -137,17 +137,14 @@ export async function compareImages(
     tintMaskedRegionsInDiff(diffVisualOut, mask);
   }
 
-  // 3. Structural Similarity (SSIM)
+  // 3. Structural Similarity (SSIM) — full-res up to 8MP, fast proportional downsample above 8MP
   const ssimBuffers =
     appliedMasks.length > 0
       ? neutralizeMaskedPixelsForSsim(img1, img2, mask)
       : { a: new Uint8ClampedArray(img1), b: new Uint8ClampedArray(img2) };
 
-  const ssimRes = computeSsim(
-    { data: ssimBuffers.a, width, height },
-    { data: ssimBuffers.b, width, height },
-  );
-  const ssimScore = Number(Math.max(0, Math.min(1, ssimRes.mssim)).toFixed(6));
+  const rawMssim = await computeScalableSsim(ssimBuffers.a, ssimBuffers.b, width, height);
+  const ssimScore = Number(Math.max(0, Math.min(1, rawMssim)).toFixed(6));
 
   const totalPixels = Math.max(1, width * height);
   const diffPercent = Number(((diffPixels / totalPixels) * 100).toFixed(4));
@@ -196,4 +193,52 @@ export async function compareImages(
         : {}),
     },
   };
+}
+
+const MAX_FULLRES_SSIM_PIXELS = 8_000_000;
+const TARGET_DOWNSAMPLED_SSIM_PIXELS = 2_000_000;
+
+async function computeScalableSsim(
+  a: Uint8ClampedArray,
+  b: Uint8ClampedArray,
+  width: number,
+  height: number,
+): Promise<number> {
+  const totalPixels = width * height;
+  if (totalPixels <= MAX_FULLRES_SSIM_PIXELS) {
+    return computeSsim({ data: a, width, height }, { data: b, width, height }).mssim;
+  }
+
+  // Pixelmatch still checks 100% of full-resolution pixels; downsample proportionally for fast SSIM
+  const scale = Math.sqrt(TARGET_DOWNSAMPLED_SSIM_PIXELS / totalPixels);
+  const targetWidth = Math.max(32, Math.round(width * scale));
+  const targetHeight = Math.max(32, Math.round(height * scale));
+
+  const [resA, resB] = await Promise.all([
+    sharp(Buffer.from(a.buffer, a.byteOffset, a.byteLength), {
+      raw: { width, height, channels: 4 },
+    })
+      .resize(targetWidth, targetHeight, { fit: "fill" })
+      .raw()
+      .toBuffer({ resolveWithObject: true }),
+    sharp(Buffer.from(b.buffer, b.byteOffset, b.byteLength), {
+      raw: { width, height, channels: 4 },
+    })
+      .resize(targetWidth, targetHeight, { fit: "fill" })
+      .raw()
+      .toBuffer({ resolveWithObject: true }),
+  ]);
+
+  return computeSsim(
+    {
+      data: new Uint8ClampedArray(resA.data.buffer, resA.data.byteOffset, resA.data.byteLength),
+      width: resA.info.width,
+      height: resA.info.height,
+    },
+    {
+      data: new Uint8ClampedArray(resB.data.buffer, resB.data.byteOffset, resB.data.byteLength),
+      width: resB.info.width,
+      height: resB.info.height,
+    },
+  ).mssim;
 }

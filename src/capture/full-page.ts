@@ -34,7 +34,11 @@ export async function captureFullPage(
   const expectedWidth = Math.round(metrics.viewportWidth * metrics.dpr);
   const expectedHeight = Math.round(metrics.scrollHeight * metrics.dpr);
 
-  if (metrics.scrollHeight <= options.tiling.maxNativeHeightPx) {
+  // Use native fullPage only when both CSS height and DPR-scaled pixel height fit safely
+  if (
+    metrics.scrollHeight <= options.tiling.maxNativeHeightPx &&
+    expectedHeight <= options.tiling.maxNativeHeightPx
+  ) {
     try {
       const pngBuffer = await page.screenshot({
         fullPage: true,
