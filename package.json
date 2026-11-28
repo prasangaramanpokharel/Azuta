@@ -1,0 +1,65 @@
+{
+  "name": "@skillfullstack/webintel",
+  "version": "0.1.0",
+  "description": "Deterministic Website Intelligence, Browser Automation & Visual Regression Engine",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts/index.d.ts",
+      "import": "./dist/contracts/index.js"
+    },
+    "./visual": {
+      "types": "./dist/visual/index.d.ts",
+      "import": "./dist/visual/index.js"
+    },
+    "./reporting": {
+      "types": "./dist/reporting/index.d.ts",
+      "import": "./dist/reporting/index.js"
+    }
+  },
+  "bin": {
+    "webintel": "./dist/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "configs"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:browser": "vitest run tests/browser",
+    "test:visual": "vitest run tests/visual",
+    "test:security": "vitest run tests/security",
+    "test:integration": "vitest run tests/integration",
+    "test:coverage": "vitest run --coverage",
+    "dev": "tsx src/cli/index.ts"
+  },
+  "dependencies": {
+    "commander": "^15.1.0",
+    "pino": "^10.4.0",
+    "pixelmatch": "^8.0.0",
+    "playwright": "^1.65.1",
+    "sharp": "^0.35.5",
+    "ssim.js": "^3.5.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

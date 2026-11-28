@@ -1,0 +1,25 @@
+[
+  {
+    "url": "https://example.com",
+    "viewport": "desktop",
+    "capture": {
+      "mode": "responsive",
+      "viewports": ["desktop", "tablet", "iphone-15"],
+      "fullPage": true
+    },
+    "inspection": {
+      "enabled": true,
+      "depth": "deep",
+      "includeAccessibilityTree": true
+    },
+    "monitoring": {
+      "console": true,
+      "network": true,
+      "performance": true,
+      "trace": "on-failure"
+    },
+    "reporting": {
+      "formats": ["json", "html", "markdown", "sarif"]
+    }
+  }
+]

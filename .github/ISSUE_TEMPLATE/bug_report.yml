@@ -1,0 +1,25 @@
+name: Bug Report
+description: Report a capture inaccuracy, security issue, or engine failure
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected deterministic behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction (CLI command or CaptureJobInput)
+      description: Redact any real Bearer tokens or secrets before pasting.
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment (`webintel doctor` output)
+      render: json

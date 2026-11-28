@@ -1,0 +1,33 @@
+[
+  {
+    "url": "https://example.com",
+    "viewport": "desktop",
+    "capture": {
+      "mode": "full-page",
+      "format": "png",
+      "quality": 100,
+      "generateOptimizedCopy": true
+    },
+    "readiness": {
+      "strategy": "hybrid",
+      "waitForFonts": true,
+      "waitForImages": true,
+      "freezeAnimations": true,
+      "pauseMedia": true
+    },
+    "scroll": {
+      "enabled": true,
+      "stickyHeaderMode": "hide-after-first"
+    },
+    "visual": {
+      "enabled": true,
+      "baselineKey": "example-desktop",
+      "maxDiffPercent": 0.1,
+      "minSsim": 0.98,
+      "failOnMismatch": true
+    },
+    "reporting": {
+      "formats": ["json", "html", "markdown", "junit"]
+    }
+  }
+]

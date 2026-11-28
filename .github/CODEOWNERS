@@ -1,0 +1,9 @@
+# CODEOWNERS — Last matching rule wins.
+# NOTE: On a personal repository, avoid a global `* @user` catch-all if it slows down trivial docs PRs.
+# Replace `@prasangaramanpokharel` with `@org/team` handles when moving to a GitHub Organization.
+
+# CI, Governance & Security Boundaries
+/.github/ @prasangaramanpokharel
+/src/security/ @prasangaramanpokharel
+/src/core/ @prasangaramanpokharel
+/src/contracts/ @prasangaramanpokharel
