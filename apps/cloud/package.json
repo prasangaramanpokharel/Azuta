@@ -1,0 +1,45 @@
+{
+  "name": "cloud",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@11.19.1",
+  "dependencies": {
+    "@cloudflare/playwright": "^1.4.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@vinext/cloudflare": "^1.5.0",
+    "agents": "^0.34.1",
+    "lucide-react": "^1.84.0",
+    "pixelmatch": "^8.0.0",
+    "playwright-core": "^1.65.1",
+    "pngjs": "^7.0.0",
+    "react": "latest",
+    "react-dom": "latest",
+    "react-server-dom-webpack": "^19.3.1",
+    "vinext": "^1.4.7",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.6",
+    "@tailwindcss/postcss": "latest",
+    "@types/node": "latest",
+    "@types/pngjs": "^6.0.5",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-rsc": "^0.5.39",
+    "cf": "^1.0.0-rc.6",
+    "tailwindcss": "latest",
+    "typescript": "latest",
+    "vite": "^8.3.0",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "start": "vite preview",
+    "deploy": "vinext-cloudflare deploy",
+    "typecheck": "cf workers types && tsc --noEmit",
+    "test": "vitest run"
+  }
+}
